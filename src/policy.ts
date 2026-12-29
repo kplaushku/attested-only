@@ -17,6 +17,7 @@ export class PolicyError extends Error {}
 export const matches = (pattern: string, value: string) =>
   pattern.endsWith('*') ? value.startsWith(pattern.slice(0, -1)) : value === pattern
 
+const FILE = String.raw`\.github/workflows/[^/@\s]+\.ya?ml`
 const like = (pattern: RegExp) => (text: string) => pattern.test(text)
 
 function isFullImageName(pattern: string) {
@@ -27,7 +28,11 @@ function isFullImageName(pattern: string) {
 const FIELDS = {
   image: { list: false, valid: isFullImageName, example: 'ghcr.io/acme/api, or ghcr.io/acme/* for all below it' },
   repository: { list: false, valid: like(/^[\w.-]+\/[\w.-]+$/), example: 'acme/api' },
-  workflow: { list: false, valid: like(/^\.github\/workflows\/[^/@\s]+\.ya?ml$/), example: '.github/workflows/release.yml' },
+  workflow: {
+    list: false,
+    valid: like(new RegExp(String.raw`^(${FILE}|[\w.-]+/[\w.-]+/${FILE}@([^*\s]+\*?|\*))$`)),
+    example: '.github/workflows/release.yml, or acme/shared/.github/workflows/build.yml@refs/tags/v2 for one of another repository',
+  },
   refs: { list: true, valid: like(/^refs\/(heads|tags|pull)\/[^*\s]*\*?$/), example: '[refs/heads/main, refs/tags/v*]' },
   triggers: { list: true, valid: like(/^[a-z_]+$/), example: '[push, release]' },
   runners: { list: true, valid: like(/^(github|self)-hosted$/), example: '[github-hosted]' },

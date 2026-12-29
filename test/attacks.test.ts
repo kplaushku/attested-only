@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test'
 import type { Fetch } from '../src/github.ts'
 import type { Rule } from '../src/policy.ts'
 import type { Check } from '../src/refusal.ts'
-import { authentik, coder, codeServer, newt, uv } from './rules.ts'
+import { authentik, coder, codeServer, evergreen, newt, uv } from './rules.ts'
 import { createGate, type Fixture, fakeGitHub, fixture, refusalOf } from './support.ts'
 import { startWebhook } from './webhook.ts'
 
@@ -100,6 +100,23 @@ const attacks: Attack[] = [
     how: 'real: uv attests its release files from `release.yml`',
     saying: /release\.yml@refs\/heads\/main, the policy allows .*publish-docker-image\.yml@refs\/heads\/main$/,
     attempt: () => present(uv, fixture('uv-files')),
+  },
+  {
+    threat: 'The right repository, a workflow of another one',
+    check: 'workflow',
+    how: 'real: evergreen is released by a workflow that several projects share',
+    saying: /says https:\/\/github\.com\/github-community-projects\/ospo-reusable-workflows\/\.github\/workflows\/release\.yaml@3e055d5f/,
+    attempt: () => present({ ...evergreen, workflow: '.github/workflows/release.yaml' }, fixture('evergreen-shared-workflow')),
+  },
+  {
+    threat: 'The right shared workflow at another version',
+    check: 'workflow',
+    how: 'the same image, under a rule that pins the shared workflow to its previous commit',
+    saying: /@3e055d5f\w+, the policy allows .*@038160c3\w+$/,
+    attempt: () => {
+      const workflow = evergreen.workflow.replace(/@.*/, '@038160c3e14227cf7c1a7387217ac1623a969f0c')
+      return present({ ...evergreen, workflow }, fixture('evergreen-shared-workflow'))
+    },
   },
   {
     threat: 'The right workflow, another branch',
@@ -325,6 +342,8 @@ test('admits each real attestation under a rule that describes it, so nothing el
     ['authentik-pull-request', { ...authentik, refs: ['refs/pull/*'], triggers: ['pull_request'] }],
     ['code-server-files', { ...codeServer, triggers: ['pull_request_target'] }],
     ['newt-self-hosted', { ...newt, runners: ['self-hosted'] }],
+    ['evergreen-shared-workflow', evergreen],
+    ['evergreen-shared-workflow', { ...evergreen, workflow: evergreen.workflow.replace(/@.*/, '@*') }],
   ]
   for (const [name, rule] of honest) {
     assert.equal(await present(rule, fixture(name)), undefined, name)

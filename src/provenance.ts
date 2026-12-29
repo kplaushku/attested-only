@@ -48,11 +48,12 @@ export function authenticate(verifier: Verifier, json: unknown): Attestation {
 
 export function checkBuilder(rule: Rule, builder: Builder): void {
   const source = `https://github.com/${rule.repository}`
+  // full match, a prefix would also accept release.yml.yml
+  const workflow = rule.workflow.includes('@') ? `https://github.com/${rule.workflow}` : `${source}/${rule.workflow}@${builder.ref}`
   const expected: [Check, string | undefined, string[]][] = [
     ['issuer', builder.issuer, [ISSUER]],
     ['repository', builder.repository, [source]],
-    // full match, a prefix would also accept release.yml.yml
-    ['workflow', builder.identity, [`${source}/${rule.workflow}@${builder.ref}`]],
+    ['workflow', builder.identity, [workflow]],
     ['ref', builder.ref, rule.refs],
     ['trigger', builder.trigger, rule.triggers],
     ['runner', builder.runner, rule.runners],

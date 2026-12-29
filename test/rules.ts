@@ -40,3 +40,12 @@ export const coder: Rule = {
   triggers: ['workflow_dispatch'],
   runners: ['self-hosted'],
 }
+export const evergreen: Rule = {
+  image: 'ghcr.io/github-community-projects/evergreen',
+  repository: 'github-community-projects/evergreen',
+  workflow:
+    'github-community-projects/ospo-reusable-workflows/.github/workflows/release.yaml@3e055d5fc59e62419fb3103d96fd116ddcf89c8c',
+  refs: ['refs/heads/main'],
+  triggers: ['pull_request_target'],
+  runners: ['github-hosted'],
+}

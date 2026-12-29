@@ -11,6 +11,8 @@ Attacks that the webhook has to refuse. Each row is a test in [test/attacks.test
 | The attestation of another image | `subject` | uv's real attestation, returned for a different digest |
 | A valid attestation from another repository | `repository` | authentik's real attestation, for an image that must come from uv |
 | The right repository, another workflow file | `workflow` | real: uv attests its release files from `release.yml` |
+| The right repository, a workflow of another one | `workflow` | real: evergreen is released by a workflow that several projects share |
+| The right shared workflow at another version | `workflow` | the same image, under a rule that pins the shared workflow to its previous commit |
 | The right workflow, another branch | `ref` | real: authentik builds `next` with the workflow that builds `main` |
 | A pull request build | `ref` | real: an authentik pull request, same workflow again |
 | A pull request event that reports the main branch | `trigger` | real: code-server attests files from `pull_request_target` |
