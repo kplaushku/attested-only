@@ -8,7 +8,15 @@ const yaml = (rule: object, ...more: object[]) => JSON.stringify({ images: [rule
 
 test('reads the example policy', () => {
   const policy = parsePolicy(readFileSync(new URL('../examples/policy.yaml', import.meta.url), 'utf8'))
-  assert.deepEqual(policy, { images: [uv, authentik], exemptNamespaces: [] })
+  const self = {
+    image: 'ghcr.io/kplaushku/attested-only/webhook',
+    repository: 'kplaushku/attested-only',
+    workflow: '.github/workflows/release.yml',
+    refs: ['refs/tags/v*'],
+    triggers: ['push'],
+    runners: ['github-hosted'],
+  }
+  assert.deepEqual(policy, { images: [uv, authentik, self], exemptNamespaces: [] })
 })
 
 test('a pattern is an exact value or a prefix', () => {

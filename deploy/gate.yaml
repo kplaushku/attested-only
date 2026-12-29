@@ -81,17 +81,19 @@ spec:
                   optional: true
           ports:
             - containerPort: 8443
-          readinessProbe:
-            httpGet:
+          # the Sigstore keys are downloaded at startup
+          startupProbe:
+            httpGet: &health
               path: /healthz
               port: 8443
               scheme: HTTPS
             periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 2
           livenessProbe:
-            httpGet:
-              path: /healthz
-              port: 8443
-              scheme: HTTPS
+            httpGet: *health
             periodSeconds: 20
           lifecycle:
             preStop:
