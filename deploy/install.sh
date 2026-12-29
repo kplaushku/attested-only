@@ -38,3 +38,12 @@ stopping='{.items[?(@.metadata.deletionTimestamp)].metadata.name}'
 while [ -n "$(kubectl -n $namespace get pods -l app=attested-only -o jsonpath="$stopping")" ]; do sleep 1; done
 
 CA_BUNDLE=$(kubectl -n $namespace get secret tls -o jsonpath='{.data.tls\.crt}') apply webhook.yaml
+
+# wait until the API server can reach the webhook
+for _ in $(seq 60); do
+  answer=$(kubectl run attested-only-probe --image=probe --dry-run=server 2>&1) || true
+  [[ $answer == *'failed calling webhook'* ]] || exit 0
+  sleep 1
+done
+echo "the gate runs, but the API server does not reach it: $answer" >&2
+exit 1
