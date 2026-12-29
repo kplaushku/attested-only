@@ -1,18 +1,44 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { type TestContext, test } from 'node:test'
+import type { Fetch } from '../src/github.ts'
 import type { Rule } from '../src/policy.ts'
 import type { Check } from '../src/refusal.ts'
 import { authentik, coder, codeServer, newt, uv } from './rules.ts'
 import { createGate, type Fixture, fakeGitHub, fixture, refusalOf } from './support.ts'
+import { startWebhook } from './webhook.ts'
 
-type Attack = { threat: string; check: Check; how: string; saying: RegExp; attempt: () => Promise<unknown> }
+type Outcome = { check: string; message: string }
+type Attack = {
+  threat: string
+  check: Check | 'pod' | '400' | '408' | '413'
+  how: string
+  saying: RegExp
+  attempt: (t: TestContext) => Promise<Outcome | undefined>
+}
 
 const unknown = `sha256:${'0'.repeat(64)}`
 
 function present(rule: Rule, { digest, bundle }: Pick<Fixture, 'digest' | 'bundle'>) {
   const { fetch } = fakeGitHub({ [digest]: [bundle] })
-  return createGate([rule], { fetch }).decide(`${rule.image}@${digest}`)
+  return refusalOf(createGate([rule], { fetch }).decide(`${rule.image}@${digest}`))
+}
+
+const attested = `${uv.image}@${fixture('uv-image').digest}`
+const good = { name: 'app', image: attested }
+const bad = { name: 'miner', image: `${uv.image}@${unknown}` }
+
+function webhook(t: TestContext) {
+  const { fetch } = fakeGitHub({ [fixture('uv-image').digest]: [fixture('uv-image').bundle] })
+  const policy = { images: [uv, authentik], exemptNamespaces: ['kube-system'] }
+  return startWebhook(t, createGate(policy.images, { fetch }), policy)
+}
+
+async function submit(t: TestContext, change: object): Promise<Outcome | undefined> {
+  const { response } = await (await webhook(t)).submit(change)
+  if (response.allowed) return undefined
+  const message = response.status?.message ?? ''
+  return { check: / fails the (\w+) check: /.exec(message)?.[1] ?? 'pod', message }
 }
 
 function tamper(change: (bundle: Fixture['bundle'], other: Fixture['bundle']) => void) {
@@ -20,6 +46,13 @@ function tamper(change: (bundle: Fixture['bundle'], other: Fixture['bundle']) =>
   change(bundle, fixture('uv-files').bundle)
   return present(uv, { digest, bundle })
 }
+
+const update = (t: TestContext, subResource: string, spec: object) =>
+  submit(t, { operation: 'UPDATE', subResource, oldObject: { spec: { containers: [good] } }, object: { spec } })
+
+const rejected = ({ status, body }: { status: number; body: { error: string } }) => ({ check: String(status), message: body.error })
+
+const ask = (fetch: Fetch) => refusalOf(createGate([uv], { fetch, patience: 20 }).decide(`${uv.image}@${unknown}`))
 
 function postpone([entry]: Record<string, unknown>[], seconds: number) {
   if (entry) entry.integratedTime = String(Number(entry.integratedTime) + seconds)
@@ -31,21 +64,21 @@ const attacks: Attack[] = [
     check: 'attestation',
     how: 'GitHub answers 404 for the digest',
     saying: /no build provenance from astral-sh\/uv/,
-    attempt: () => createGate([uv], fakeGitHub({})).decide(`${uv.image}@${unknown}`),
+    attempt: () => refusalOf(createGate([uv], fakeGitHub({})).decide(`${uv.image}@${unknown}`)),
   },
   {
     threat: 'An image referenced by tag',
     check: 'digest',
     how: '`ghcr.io/astral-sh/uv:latest`',
     saying: /pin the image as ghcr\.io\/astral-sh\/uv@sha256/,
-    attempt: () => createGate([uv], fakeGitHub({})).decide(`${uv.image}:latest`),
+    attempt: () => refusalOf(createGate([uv], fakeGitHub({})).decide(`${uv.image}:latest`)),
   },
   {
     threat: 'An image the policy does not mention',
     check: 'rule',
     how: '`nginx`, pinned by digest',
     saying: /no rule for docker\.io\/library\/nginx/,
-    attempt: () => createGate([uv], fakeGitHub({})).decide(`nginx@${unknown}`),
+    attempt: () => refusalOf(createGate([uv], fakeGitHub({})).decide(`nginx@${unknown}`)),
   },
   {
     threat: 'The attestation of another image',
@@ -166,20 +199,17 @@ const attacks: Attack[] = [
     how: 'the connection fails',
     saying: /fetch failed, getaddrinfo ENOTFOUND/,
     attempt: () =>
-      createGate([uv], {
-        fetch: () => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.github.com') })),
-      }).decide(`${uv.image}@${unknown}`),
+      ask(() => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.github.com') }))),
   },
   {
     threat: 'The GitHub rate limit is used up',
     check: 'lookup',
     how: 'GitHub answers 403 with no requests remaining',
     saying: /used up until 2026-12-29T08:00:00\.000Z, set GITHUB_TOKEN/,
-    attempt: () =>
-      createGate([uv], {
-        fetch: async () =>
-          new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798531200' } }),
-      }).decide(`${uv.image}@${unknown}`),
+    attempt: () => {
+      const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798531200' }
+      return ask(async () => new Response('', { status: 403, headers }))
+    },
   },
   {
     threat: 'GitHub does not answer',
@@ -191,17 +221,97 @@ const attacks: Attack[] = [
       const connection = setTimeout(() => {}, 5_000)
       const silence = (signal: AbortSignal | null | undefined) =>
         new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
-      return createGate([uv], {
-        patience: 20,
-        fetch: (_, { signal }) => silence(signal).finally(() => clearTimeout(connection)),
-      }).decide(`${uv.image}@${unknown}`)
+      return ask((_, { signal }) => silence(signal).finally(() => clearTimeout(connection)))
     },
+  },
+  {
+    threat: 'An init container nobody attested',
+    check: 'attestation',
+    how: 'next to a container that is fine',
+    saying: new RegExp(`^${bad.image} fails`),
+    attempt: (t) => submit(t, { object: { spec: { containers: [good], initContainers: [bad] } } }),
+  },
+  {
+    threat: 'A sidecar nobody attested',
+    check: 'attestation',
+    how: 'next to a container that is fine',
+    saying: new RegExp(`^${bad.image} fails`),
+    attempt: (t) => submit(t, { object: { spec: { containers: [good, bad] } } }),
+  },
+  {
+    threat: 'An image mounted as a volume',
+    check: 'attestation',
+    how: 'a volume of type `image` next to a container that is fine',
+    saying: new RegExp(`^${bad.image} fails`),
+    attempt: (t) => submit(t, { object: { spec: { containers: [good], volumes: [{ name: 'tools', image: { reference: bad.image } }] } } }),
+  },
+  {
+    threat: 'An ephemeral container in a running pod',
+    check: 'attestation',
+    how: 'the update `kubectl debug` sends to `pods/ephemeralcontainers`',
+    saying: new RegExp(`^${bad.image} fails`),
+    attempt: (t) => update(t, 'ephemeralcontainers', { containers: [good], ephemeralContainers: [bad] }),
+  },
+  {
+    threat: 'A container added to a running pod',
+    check: 'attestation',
+    how: 'an update of `pods/dynamic`, new in Kubernetes 1.38',
+    saying: new RegExp(`^${bad.image} fails`),
+    attempt: (t) => update(t, 'dynamic', { containers: [good, bad] }),
+  },
+  {
+    threat: 'Another image for a running container',
+    check: 'attestation',
+    how: 'the update `kubectl set image` sends for a pod',
+    saying: new RegExp(`^${bad.image} fails`),
+    attempt: (t) => update(t, '', { containers: [{ ...bad, name: good.name }] }),
+  },
+  {
+    threat: 'A pod that says it is in an exempt namespace',
+    check: 'attestation',
+    how: 'its metadata says `kube-system`, the request says `default`',
+    saying: new RegExp(`^${bad.image} fails`),
+    attempt: (t) => submit(t, { object: { metadata: { namespace: 'kube-system' }, spec: { containers: [bad] } } }),
+  },
+  {
+    threat: 'An admitted digest under the name of another image',
+    check: 'repository',
+    how: "uv's digest as authentik's image, in the same pod as uv",
+    saying: /says https:\/\/github\.com\/astral-sh\/uv, the policy allows https:\/\/github\.com\/goauthentik\/authentik$/,
+    attempt: (t) => {
+      const renamed = attested.replace(uv.image, authentik.image)
+      return submit(t, { object: { spec: { initContainers: [good], containers: [{ name: 'server', image: renamed }] } } })
+    },
+  },
+  {
+    threat: 'A review of something that is not a pod',
+    check: 'pod',
+    how: 'a Deployment, because the webhook was registered for the wrong resource',
+    saying: /it is not a pod/,
+    attempt: (t) => {
+      const resource = { group: 'apps', version: 'v1', resource: 'deployments' }
+      return submit(t, { resource, object: { spec: { containers: [good], template: { spec: { containers: [bad] } } } } })
+    },
+  },
+  {
+    threat: 'A review that is cut short',
+    check: '400',
+    how: 'half of a JSON document',
+    saying: /not JSON/,
+    attempt: async (t) => rejected(await (await webhook(t)).send('POST', '/validate', '{"kind":"AdmissionReview","requ')),
+  },
+  {
+    threat: 'A review that is too large',
+    check: '413',
+    how: '8 MB of JSON',
+    saying: /larger than the 7340032 bytes allowed/,
+    attempt: async (t) => rejected(await (await webhook(t)).send('POST', '/validate', JSON.stringify('x'.repeat(8 * 1024 * 1024)))),
   },
 ]
 
 for (const { threat, check, saying, attempt } of attacks)
-  test(`refuses: ${threat}`, { timeout: 5_000 }, async () => {
-    const refusal = await refusalOf(attempt())
+  test(`refuses: ${threat}`, { timeout: 5_000 }, async (t) => {
+    const refusal = await attempt(t)
     assert.equal(refusal?.check, check, refusal?.message)
     assert.match(refusal.message, saying)
   })
@@ -217,9 +327,7 @@ test('admits each real attestation under a rule that describes it, so nothing el
     ['newt-self-hosted', { ...newt, runners: ['self-hosted'] }],
   ]
   for (const [name, rule] of honest) {
-    const { digest, bundle } = fixture(name)
-    const builder = await present(rule, { digest, bundle })
-    assert.equal(builder.repository, `https://github.com/${rule.repository}`, name)
+    assert.equal(await present(rule, fixture(name)), undefined, name)
   }
 })
 

@@ -26,3 +26,14 @@ Attacks that the webhook has to refuse. Each row is a test in [test/attacks.test
 | GitHub cannot be reached | `lookup` | the connection fails |
 | The GitHub rate limit is used up | `lookup` | GitHub answers 403 with no requests remaining |
 | GitHub does not answer | `lookup` | the connection stays open until the deadline |
+| An init container nobody attested | `attestation` | next to a container that is fine |
+| A sidecar nobody attested | `attestation` | next to a container that is fine |
+| An image mounted as a volume | `attestation` | a volume of type `image` next to a container that is fine |
+| An ephemeral container in a running pod | `attestation` | the update `kubectl debug` sends to `pods/ephemeralcontainers` |
+| A container added to a running pod | `attestation` | an update of `pods/dynamic`, new in Kubernetes 1.38 |
+| Another image for a running container | `attestation` | the update `kubectl set image` sends for a pod |
+| A pod that says it is in an exempt namespace | `attestation` | its metadata says `kube-system`, the request says `default` |
+| An admitted digest under the name of another image | `repository` | uv's digest as authentik's image, in the same pod as uv |
+| A review of something that is not a pod | `pod` | a Deployment, because the webhook was registered for the wrong resource |
+| A review that is cut short | `400` | half of a JSON document |
+| A review that is too large | `413` | 8 MB of JSON |
