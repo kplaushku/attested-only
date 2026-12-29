@@ -1,0 +1,28 @@
+{
+  "name": "attested-only",
+  "version": "0.1.0",
+  "description": "Kubernetes admission webhook that admits only images with GitHub build provenance from the repository, workflow and branch you named",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": "src/cli.ts",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@sigstore/bundle": "^5.0.1",
+    "@sigstore/core": "^4.0.2",
+    "@sigstore/tuf": "^5.0.2",
+    "@sigstore/verify": "^4.1.5",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@sigstore/protobuf-specs": "^0.5.2",
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}
