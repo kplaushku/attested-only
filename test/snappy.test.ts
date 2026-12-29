@@ -8,8 +8,13 @@ test('decodes a bundle as GitHub stores it', () => {
 })
 
 test('a copy may overlap the bytes it produces', () => {
-  const copies = [[0b000_000_01, 2], [0b000011_10, 2, 0], [0b000011_11, 2, 0, 0, 0]]
-  for (const copy of copies) assert.equal(decompress(Buffer.from([7, 2 << 2, ...Buffer.from('xab'), ...copy]), 7).toString(), 'xababab')
+  const copies = [
+    [0b000_000_01, 2],
+    [0b000011_10, 2, 0],
+    [0b000011_11, 2, 0, 0, 0],
+  ]
+  for (const copy of copies)
+    assert.equal(decompress(Buffer.from([7, 2 << 2, ...Buffer.from('xab'), ...copy]), 7).toString(), 'xababab')
 })
 
 test('refuses data that is cut short, corrupt or too large', () => {
@@ -21,6 +26,10 @@ test('refuses data that is cut short, corrupt or too large', () => {
     'a copy from nowhere': [5, 0, 65, 0b000_000_01, 0],
     'an endless length': [0xff, 0xff, 0xff, 0xff, 0xff, 1],
   }
-  for (const [name, bytes] of Object.entries(corrupt)) assert.throws(() => decompress(Buffer.from(bytes), 100), /corrupt/, name)
-  assert.throws(() => decompress(Buffer.from([0xff, 0xff, 0xff, 0xff, 0x0f, 0, 65]), 1_000), /expands to 4294967295 bytes/)
+  for (const [name, bytes] of Object.entries(corrupt))
+    assert.throws(() => decompress(Buffer.from(bytes), 100), /corrupt/, name)
+  assert.throws(
+    () => decompress(Buffer.from([0xff, 0xff, 0xff, 0xff, 0x0f, 0, 65]), 1_000),
+    /expands to 4294967295 bytes/,
+  )
 })

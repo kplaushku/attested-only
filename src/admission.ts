@@ -24,13 +24,17 @@ export type AdmissionRequest = {
   oldObject?: Pod | null
 }
 
-type Decision = { image: string } & ({ admitted: true; commit?: string; run?: string } | { admitted: false; check: Check; reason: string })
+type Decision =
+  | { image: string; admitted: true; commit: string | undefined; run: string | undefined }
+  | { image: string; admitted: false; check: Check; reason: string }
 export type Verdict = { allowed: boolean; note?: string; images: Decision[] }
 
 function placesOf(pod: Pod | null | undefined): { key: string; image: string }[] {
   const { containers, initContainers = [], ephemeralContainers = [], volumes = [] } = pod?.spec ?? {}
   if (!Array.isArray(containers)) throw new TypeError('it has no list of containers')
-  const mounted = volumes.flatMap(({ name, image }) => (image ? [{ name: `volume ${name}`, image: image.reference }] : []))
+  const mounted = volumes
+    .filter(({ image }) => image)
+    .map(({ name, image }) => ({ name: `volume ${name}`, image: image?.reference }))
   return [...initContainers, ...containers, ...ephemeralContainers, ...mounted].map(({ name, image }) => {
     if (typeof image !== 'string') throw new TypeError(`${name} has no image`)
     return { key: `${name} ${image}`, image }
@@ -40,7 +44,8 @@ function placesOf(pod: Pod | null | undefined): { key: string; image: string }[]
 export async function review(gate: Gate, { exemptNamespaces }: Policy, request: AdmissionRequest): Promise<Verdict> {
   // from the request, the metadata of the pod is user input
   const { namespace = '', operation, resource, object, oldObject } = request
-  if (exemptNamespaces.includes(namespace)) return { allowed: true, note: `namespace ${namespace} is exempt`, images: [] }
+  if (exemptNamespaces.includes(namespace))
+    return { allowed: true, note: `namespace ${namespace} is exempt`, images: [] }
 
   let places: ReturnType<typeof placesOf>
   try {
@@ -52,12 +57,13 @@ export async function review(gate: Gate, { exemptNamespaces }: Policy, request: 
       places = places.filter(({ key }) => !running.has(key))
     }
   } catch (error) {
-    return { allowed: false, note: `this webhook only reviews pods, and cannot read this object: ${(error as Error).message}`, images: [] }
+    const note = `this webhook only reviews pods, and cannot read this object: ${(error as Error).message}`
+    return { allowed: false, note, images: [] }
   }
 
   const decide = async (image: string): Promise<Decision> => {
     try {
-      const { commit = '', run = '' } = await gate.decide(image)
+      const { commit, run } = await gate.decide(image)
       return { image, admitted: true, commit, run }
     } catch (error) {
       if (!(error instanceof Refusal)) throw error

@@ -35,7 +35,8 @@ export function createWebhook({ gate, policy, tls, log }: WebhookOptions): Serve
     }
     const path = request.url?.split('?')[0]
     if (request.method === 'GET' && path === '/healthz') return send(200, { ok: true })
-    if (request.method !== 'POST' || path !== '/validate') return send(404, { error: 'POST an AdmissionReview to /validate' })
+    if (request.method !== 'POST' || path !== '/validate')
+      return send(404, { error: 'POST an AdmissionReview to /validate' })
 
     const time = new Date()
     try {
@@ -43,7 +44,8 @@ export function createWebhook({ gate, policy, tls, log }: WebhookOptions): Serve
       const verdict = await review(gate, policy, admission)
       const { uid, namespace, operation, subResource, userInfo, object } = admission
       const pod = object?.metadata?.name ?? object?.metadata?.generateName
-      log({ time, uid, namespace, pod, operation, subResource, user: userInfo?.username, ...verdict, ms: Date.now() - time.getTime() })
+      const ms = Date.now() - time.getTime()
+      log({ time, uid, namespace, pod, operation, subResource, user: userInfo?.username, ...verdict, ms })
       const status = { code: 403, reason: 'Forbidden', message: explain(verdict) }
       const response = verdict.allowed ? { uid, allowed: true } : { uid, allowed: false, status }
       send(200, { apiVersion: 'admission.k8s.io/v1', kind: 'AdmissionReview', response })
@@ -75,7 +77,11 @@ async function readReview(request: IncomingMessage): Promise<AdmissionRequest> {
   } catch {
     throw new Malformed('the body is not JSON')
   }
-  if (body?.apiVersion !== 'admission.k8s.io/v1' || body.kind !== 'AdmissionReview' || typeof body.request?.uid !== 'string')
+  if (
+    body?.apiVersion !== 'admission.k8s.io/v1' ||
+    body.kind !== 'AdmissionReview' ||
+    typeof body.request?.uid !== 'string'
+  )
     throw new Malformed('the body is not an AdmissionReview of admission.k8s.io/v1 with a request')
   return body.request
 }

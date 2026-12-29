@@ -42,7 +42,10 @@ test('mistakes on the command line exit with 2 and say what to do', () => {
     [['serve', '--policy', 'examples/policy.yaml'], /serve needs --tls/],
     [['serve', '--policy', 'examples/policy.yaml', '--tls', '.', '--port', 'https'], /numeric --port/],
     [['check', '--policy', 'missing.yaml', 'nginx'], /^ENOENT.*missing\.yaml'\n$/],
-    [['check', '--policy', 'package.json', 'nginx'], /^The policy cannot be used\. the policy: unknown key name, expected images, exemptNamespaces\n$/],
+    [
+      ['check', '--policy', 'package.json', 'nginx'],
+      /^The policy cannot be used\. the policy: unknown key name, expected images, exemptNamespaces\n$/,
+    ],
   ]
   for (const [options, message] of mistakes) {
     const { status, stdout, stderr } = run(...options)

@@ -10,10 +10,13 @@ const image = `${uv.image}@${digest}`
 test('asks GitHub as documented and keeps the token away from the download host', async () => {
   const { fetch, requests } = fakeGitHub({ [digest]: [bundle] })
   await createGate([uv], { fetch, token: 'secret' }).decide(image)
-  assert.deepEqual(requests.map(({ url }) => url), [
-    `https://api.github.com/repos/astral-sh/uv/attestations/${digest}?predicate_type=https://slsa.dev/provenance/v1`,
-    `https://bundles.example/${digest}/0`,
-  ])
+  assert.deepEqual(
+    requests.map(({ url }) => url),
+    [
+      `https://api.github.com/repos/astral-sh/uv/attestations/${digest}?predicate_type=https://slsa.dev/provenance/v1`,
+      `https://bundles.example/${digest}/0`,
+    ],
+  )
   assert.equal(requests[0]?.headers.authorization, 'Bearer secret')
   assert.ok(!JSON.stringify(requests[1]).includes('secret'))
 })
@@ -33,7 +36,9 @@ test('returns who built the image', async () => {
 })
 
 test('one good attestation among several is enough, whatever the others are', async () => {
-  const { fetch } = fakeGitHub({ [digest]: [null, fixture('authentik-main').bundle, fixture('uv-files').bundle, bundle] })
+  const { fetch } = fakeGitHub({
+    [digest]: [null, fixture('authentik-main').bundle, fixture('uv-files').bundle, bundle],
+  })
   assert.ok(await createGate([uv], { fetch }).decide(image))
 })
 
@@ -59,8 +64,19 @@ test('an answer that makes no sense is a refusal, not a crash', async () => {
     ['too much data', /larger than the 4194304 bytes allowed/, () => new Response(new Uint8Array(5 * 1024 * 1024))],
     ['a link that is not https', /not https/, () => link('http://169.254.169.254/latest/meta-data')],
     ['no link', /could not be asked/, () => link(undefined)],
-    ['a missing bundle', /status 404/, (url) => (url.includes('api.') ? link('https://bundles.example') : new Response('', { status: 404 }))],
-    ['half a bundle', /corrupt/, (url) => (url.includes('api.') ? link('https://bundles.example') : new Response(new Uint8Array(uvBlob.subarray(0, 5_000))))],
+    [
+      'a missing bundle',
+      /status 404/,
+      (url) => (url.includes('api.') ? link('https://bundles.example') : new Response('', { status: 404 })),
+    ],
+    [
+      'half a bundle',
+      /corrupt/,
+      (url) =>
+        url.includes('api.')
+          ? link('https://bundles.example')
+          : new Response(new Uint8Array(uvBlob.subarray(0, 5_000))),
+    ],
   ]
   for (const [name, message, answer] of answers) {
     const fetch: Fetch = async (url) => answer(url)

@@ -15,7 +15,10 @@ const down = async () => assert.fail('GitHub is not to be asked')
 
 test('admits an attested pod and writes one line to the audit log', async (t) => {
   const webhook = await startWebhook(t, createGate([uv], fakeGitHub({ [digest]: [bundle] })), policy)
-  const pod = { metadata: { generateName: 'demo-' }, spec: { containers: [app], initContainers: [{ ...app, name: 'setup' }] } }
+  const pod = {
+    metadata: { generateName: 'demo-' },
+    spec: { containers: [app], initContainers: [{ ...app, name: 'setup' }] },
+  }
   const { status, response } = await webhook.submit({ object: pod, userInfo: { username: 'jane' } })
   assert.equal(status, 200)
   assert.deepEqual(response, { uid: 'a-uid', allowed: true })
@@ -49,13 +52,17 @@ test('names every refused image, one per line', async (t) => {
     'nginx:1.29 fails the rule check: the policy has no rule for docker.io/library/nginx\n' +
       'ghcr.io/astral-sh/uv:0.9 fails the digest check: a tag can move after it was checked, pin the image as ghcr.io/astral-sh/uv@sha256:...',
   )
-  assert.deepEqual(webhook.logs[0]?.images.map(({ check }: { check?: string }) => check), [undefined, 'rule', 'digest'])
+  assert.deepEqual(
+    webhook.logs[0]?.images.map(({ check }: { check?: string }) => check),
+    [undefined, 'rule', 'digest'],
+  )
 })
 
 test('a running pod can be updated while GitHub is down, but only with what it already runs', async (t) => {
   const webhook = await startWebhook(t, createGate([uv], { fetch: down }), policy)
   const running = { spec: { containers: [{ name: 'old', image: 'nginx:1.29' }] } }
-  const update = (spec: object) => webhook.submit({ operation: 'UPDATE', oldObject: running, object: { metadata: { labels: { a: 'b' } }, spec } })
+  const update = (spec: object) =>
+    webhook.submit({ operation: 'UPDATE', oldObject: running, object: { metadata: { labels: { a: 'b' } }, spec } })
   assert.equal((await update(running.spec)).response.allowed, true)
   const { response } = await update({ containers: [...running.spec.containers, { name: 'new', image: 'nginx:1.29' }] })
   assert.match(response.status?.message ?? '', /^nginx:1\.29 fails the rule check/)
@@ -63,14 +70,24 @@ test('a running pod can be updated while GitHub is down, but only with what it a
 
 test('exempt namespaces are admitted without a question, and the log says so', async (t) => {
   const webhook = await startWebhook(t, createGate([uv], { fetch: down }), policy)
-  const { response } = await webhook.submit({ namespace: 'kube-system', object: { spec: { containers: [{ name: 'dns', image: 'coredns' }] } } })
+  const { response } = await webhook.submit({
+    namespace: 'kube-system',
+    object: { spec: { containers: [{ name: 'dns', image: 'coredns' }] } },
+  })
   assert.equal(response.allowed, true)
   assert.equal(webhook.logs[0]?.note, 'namespace kube-system is exempt')
 })
 
 test('a review without a readable pod is refused', async (t) => {
   const webhook = await startWebhook(t, createGate([uv], { fetch: down }), policy)
-  const objects = [undefined, null, {}, { spec: {} }, { spec: { containers: [null] } }, { spec: { containers: [{ name: 'app' }] } }]
+  const objects = [
+    undefined,
+    null,
+    {},
+    { spec: {} },
+    { spec: { containers: [null] } },
+    { spec: { containers: [{ name: 'app' }] } },
+  ]
   for (const object of [...objects, { spec: { containers: [app], volumes: [{ name: 'data', image: {} }] } }]) {
     const { status, response } = await webhook.submit({ object })
     assert.equal(status, 200)
@@ -81,9 +98,16 @@ test('a review without a readable pod is refused', async (t) => {
 
 test('anything that is not a review gets an error, which the API server counts as a refusal', async (t) => {
   const webhook = await startWebhook(t, createGate([uv], { fetch: down }), policy)
-  const bodies = ['null', '[]', '{}', '{"apiVersion":"admission.k8s.io/v1","kind":"AdmissionReview"}', '{"apiVersion":"admission.k8s.io/v1beta1","kind":"AdmissionReview","request":{"uid":"1"}}']
+  const bodies = [
+    'null',
+    '[]',
+    '{}',
+    '{"apiVersion":"admission.k8s.io/v1","kind":"AdmissionReview"}',
+    '{"apiVersion":"admission.k8s.io/v1beta1","kind":"AdmissionReview","request":{"uid":"1"}}',
+  ]
   for (const body of bodies) assert.equal((await webhook.send('POST', '/validate', body)).status, 400, body)
-  for (const path of ['/', '//', '/validate/x', '/%']) assert.equal((await webhook.send('POST', path, '{}')).status, 404, path)
+  for (const path of ['/', '//', '/validate/x', '/%'])
+    assert.equal((await webhook.send('POST', path, '{}')).status, 404, path)
   assert.equal((await webhook.send('GET', '/validate')).status, 404)
   assert.equal((await webhook.send('GET', '/healthz')).status, 200)
 })

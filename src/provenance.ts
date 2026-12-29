@@ -49,7 +49,8 @@ export function authenticate(verifier: Verifier, json: unknown): Attestation {
 export function checkBuilder(rule: Rule, builder: Builder): void {
   const source = `https://github.com/${rule.repository}`
   // full match, a prefix would also accept release.yml.yml
-  const workflow = rule.workflow.includes('@') ? `https://github.com/${rule.workflow}` : `${source}/${rule.workflow}@${builder.ref}`
+  const shared = rule.workflow.includes('@')
+  const workflow = shared ? `https://github.com/${rule.workflow}` : `${source}/${rule.workflow}@${builder.ref}`
   const expected: [Check, string | undefined, string[]][] = [
     ['issuer', builder.issuer, [ISSUER]],
     ['repository', builder.repository, [source]],
@@ -69,7 +70,10 @@ export function checkStatement(digest: string, { payloadType, payload }: Attesta
     if (payloadType === PAYLOAD_TYPE) statement = JSON.parse(payload.toString())
   } catch {}
   if (statement?._type !== STATEMENT_TYPE || statement.predicateType !== PREDICATE_TYPE)
-    throw new Refusal('predicate', `the attestation is ${statement?.predicateType ?? payloadType}, not ${PREDICATE_TYPE}`)
+    throw new Refusal(
+      'predicate',
+      `the attestation is ${statement?.predicateType ?? payloadType}, not ${PREDICATE_TYPE}`,
+    )
 
   const subjects = Array.isArray(statement.subject) ? statement.subject : []
   const digests = subjects.map((subject) => `sha256:${subject?.digest?.sha256}`)

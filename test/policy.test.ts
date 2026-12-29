@@ -28,6 +28,7 @@ test('a policy that is not fully understood is an error, and the error names the
     ['{ images: [], images: [] }', /not valid YAML.*unique/],
     [JSON.stringify({ images: [uv], exemptNamespace: ['kube-system'] }), /unknown key exemptNamespace/],
     [JSON.stringify({ images: [uv], exemptNamespaces: 'kube-system' }), /exemptNamespaces: expected a list/],
+    [JSON.stringify({ images: [uv], exemptNamespaces: [2026] }), /exemptNamespaces: expected a list/],
     [yaml({ ...uv, branch: 'main' }), /images\[0\]: unknown key branch/],
     [yaml(authentik, withoutRefs), /images\[1\]\.refs: expected .*, got nothing/],
     [yaml({ ...uv, refs: [] }), /images\[0\]\.refs/],
@@ -49,7 +50,11 @@ test('a policy that is not fully understood is an error, and the error names the
     [yaml({ ...uv, image: 'ghcr.io/astral-sh/u*' }), /images\[0\]\.image/],
   ]
   for (const [text, message] of mistakes)
-    assert.throws(() => parsePolicy(text), (error) => error instanceof PolicyError && message.test(error.message), text)
+    assert.throws(
+      () => parsePolicy(text),
+      (error) => error instanceof PolicyError && message.test(error.message),
+      text,
+    )
   assert.ok(refs)
 })
 
@@ -62,7 +67,12 @@ test('a workflow of another repository is written with its ref', () => {
 
 test('two rules for one image are an error in either order', () => {
   const wide = { ...uv, image: 'ghcr.io/astral-sh/*' }
-  for (const [first, second] of [[wide, uv], [uv, wide], [uv, uv], [wide, { ...uv, image: 'ghcr.io/astral-sh/team/*' }]])
+  for (const [first, second] of [
+    [wide, uv],
+    [uv, wide],
+    [uv, uv],
+    [wide, { ...uv, image: 'ghcr.io/astral-sh/team/*' }],
+  ])
     assert.throws(() => parsePolicy(yaml(first!, second!)), /images\[1\]\.image: .* overlaps/)
   assert.equal(parsePolicy(yaml(wide, { ...uv, image: 'ghcr.io/astral-sh-2/*' })).images.length, 2)
 })

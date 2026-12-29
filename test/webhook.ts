@@ -17,11 +17,16 @@ export function createCertificate(directory = mkdtempSync(join(tmpdir(), 'attest
   return directory
 }
 
-export async function startWebhook(t: TestContext, gate: Gate, policy: Policy) {
+export async function startWebhook(t: Pick<TestContext, 'after'>, gate: Gate, policy: Policy) {
   const directory = createCertificate()
   const ca = readFileSync(join(directory, 'tls.crt'))
   const logs: Record<string, any>[] = []
-  const server = createWebhook({ gate, policy, tls: directory, log: (record) => logs.push(JSON.parse(JSON.stringify(record))) })
+  const server = createWebhook({
+    gate,
+    policy,
+    tls: directory,
+    log: (record) => logs.push(JSON.parse(JSON.stringify(record))),
+  })
   server.listen(0)
   await once(server, 'listening')
   const agent = new Agent({ keepAlive: true, ca })
@@ -45,8 +50,15 @@ export async function startWebhook(t: TestContext, gate: Gate, policy: Policy) {
   const submit = async (change: object) => {
     const resource = { group: '', version: 'v1', resource: 'pods' }
     const review = { uid: 'a-uid', operation: 'CREATE', namespace: 'default', resource, ...change }
-    const { status, body } = await send('POST', '/validate?timeout=10s', JSON.stringify({ apiVersion: 'admission.k8s.io/v1', kind: 'AdmissionReview', request: review }))
-    return { status, response: body.response as { uid: string; allowed: boolean; status?: { code: number; message: string } } }
+    const { status, body } = await send(
+      'POST',
+      '/validate?timeout=10s',
+      JSON.stringify({ apiVersion: 'admission.k8s.io/v1', kind: 'AdmissionReview', request: review }),
+    )
+    return {
+      status,
+      response: body.response as { uid: string; allowed: boolean; status?: { code: number; message: string } },
+    }
   }
   return { server, port, directory, ca, logs, send, submit }
 }

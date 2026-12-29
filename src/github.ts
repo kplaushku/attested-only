@@ -44,7 +44,8 @@ async function asking<T>(question: () => Promise<T>): Promise<T> {
 function explain({ status, headers }: Response, token: string | undefined) {
   if (headers.get('x-ratelimit-remaining') === '0') {
     const reset = new Date(Number(headers.get('x-ratelimit-reset')) * 1000).toISOString()
-    return `the rate limit is used up until ${reset}${token ? '' : ', set GITHUB_TOKEN to raise it from 60 to 5000 an hour'}`
+    const hint = token ? '' : ', set GITHUB_TOKEN to raise it from 60 to 5000 an hour'
+    return `the rate limit is used up until ${reset}${hint}`
   }
   return status === 401 ? 'it does not accept the token in GITHUB_TOKEN' : `it answered with status ${status}`
 }
