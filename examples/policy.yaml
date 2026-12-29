@@ -1,0 +1,19 @@
+# One rule per image. All keys are required.
+images:
+  - image: ghcr.io/astral-sh/uv
+    repository: astral-sh/uv
+    # the workflow file that runs the attest step
+    workflow: .github/workflows/publish-docker-image.yml
+    refs: [refs/heads/main]
+    triggers: [workflow_dispatch]
+    runners: [github-hosted]
+
+  - image: ghcr.io/goauthentik/dev-server
+    repository: goauthentik/authentik
+    workflow: .github/workflows/ci-main.yml
+    refs: [refs/heads/main]
+    triggers: [push]
+    runners: [github-hosted]
+
+# not checked
+exemptNamespaces: []
