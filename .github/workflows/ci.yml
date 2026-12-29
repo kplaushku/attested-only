@@ -31,8 +31,28 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag attested-only:e2e .
+      - run: kind create cluster --name e2e --wait 90s
+      - run: kind load docker-image attested-only:e2e --name e2e
+      # avoids the anonymous GitHub rate limit
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          kubectl create namespace attested-only
+          kubectl -n attested-only create secret generic github --from-literal=token="$GITHUB_TOKEN"
+      - run: e2e/run.sh docker.io/library/attested-only:e2e
+      - if: failure()
+        run: kubectl -n attested-only describe pods && kubectl -n attested-only logs -l app=attested-only --tail=100
+
   ci:
-    needs: [test]
+    needs: [test, cluster]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2

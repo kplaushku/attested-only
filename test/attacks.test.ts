@@ -11,7 +11,7 @@ import { startWebhook } from './webhook.ts'
 type Outcome = { check: string; message: string }
 type Attack = {
   threat: string
-  check: Check | 'pod' | '400' | '408' | '413'
+  check: Check | 'pod' | '400' | '413'
   how: string
   saying: RegExp
   attempt: (t: TestContext) => Promise<Outcome | undefined>
