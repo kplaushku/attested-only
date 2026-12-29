@@ -54,6 +54,12 @@ test('a rule with a prefix covers the images below it', async () => {
   assert.equal((await refusalOf(gate.decide(`ghcr.io/astral-sh-2/uv@${digest}`)))?.check, 'rule')
 })
 
+test('the attested name does not matter, so a copy in another registry is admitted', async () => {
+  const { fetch } = fakeGitHub({ [digest]: [bundle] })
+  const gate = createGate([{ ...uv, image: 'registry.example/copies/uv' }], { fetch })
+  assert.ok(await gate.decide(`registry.example/copies/uv@${digest}`))
+})
+
 test('an answer that makes no sense is a refusal, not a crash', async () => {
   const link = (url: unknown) => Response.json({ attestations: [{ bundle_url: url }] })
   const answers: [string, RegExp, (url: string) => Response][] = [

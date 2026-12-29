@@ -1,12 +1,12 @@
 # Fixtures
 
-Real attestations, downloaded from GitHub on 2026-12-29 and not edited. Each file records the image or file it is about,
-the repository and the digest, so it can be downloaded again with
+Real attestations, downloaded on 2026-12-29 and not edited. Each file records the image or file it is about, the
+repository and the digest. GitHub lists the same attestation at
 
-    gh attestation download oci://<image>@<digest> --repo <repository>
+    https://api.github.com/repos/<repository>/attestations/<digest>
 
-They are public records: the same statements are in Sigstore's transparency log. The projects were chosen because
-their builds show the property a test needs, and none of them did anything wrong.
+They are public records, and each signature is also in Sigstore's transparency log. The projects were chosen because
+their builds show the property a test needs. None of them did anything wrong.
 
 | File | What it is |
 |---|---|
