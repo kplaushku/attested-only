@@ -10,6 +10,7 @@ for tool in kubectl openssl; do
   command -v $tool >/dev/null || { echo "deploy/install.sh needs $tool" >&2; exit 2; }
 done
 IMAGE=$1
+[[ $IMAGE == *@sha256:* ]] || echo "warning: $IMAGE is not pinned by digest, so nobody can say what will run" >&2
 policy=$(realpath "$2")
 cd "$(dirname "$0")"
 
@@ -31,5 +32,9 @@ fi
 kubectl -n $namespace create configmap policy --from-file=policy.yaml="$policy" --dry-run=client -o yaml | kubectl apply -f -
 POLICY_HASH=$(openssl dgst -sha256 -r "$policy" | cut -c1-16) apply gate.yaml
 kubectl -n $namespace rollout status deployment/attested-only --timeout=120s
+
+# wait for the old pods, they still use the previous policy
+stopping='{.items[?(@.metadata.deletionTimestamp)].metadata.name}'
+while [ -n "$(kubectl -n $namespace get pods -l app=attested-only -o jsonpath="$stopping")" ]; do sleep 1; done
 
 CA_BUNDLE=$(kubectl -n $namespace get secret tls -o jsonpath='{.data.tls\.crt}') apply webhook.yaml
