@@ -15,6 +15,7 @@ their builds show the property a test needs, and none of them did anything wrong
 | `authentik-main`, `authentik-next`, `authentik-pull-request` | three images from one workflow: two branches and a pull request |
 | `code-server-files` | release files built by a `pull_request_target` event, which runs on the main branch |
 | `newt-self-hosted` | an image built on a self-hosted runner |
+| `evergreen-shared-workflow` | an image signed by a workflow that lives in another repository |
 | `coder-release-notes` | an attestation that is not provenance, for an image that also has provenance |
 | `uv-image.json.sn` | `uv-image` as GitHub stores it, compressed with snappy |
 | `trusted-root.json` | the public Sigstore keys and certificates, from its TUF repository on the same day |

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { matches, PolicyError, parsePolicy } from '../src/policy.ts'
-import { authentik, uv } from './rules.ts'
+import { authentik, evergreen, uv } from './rules.ts'
 
 const yaml = (rule: object, ...more: object[]) => JSON.stringify({ images: [rule, ...more] })
 
@@ -38,6 +38,9 @@ test('a policy that is not fully understood is an error, and the error names the
     [yaml({ ...uv, repository: 'https://github.com/astral-sh/uv' }), /images\[0\]\.repository/],
     [yaml({ ...uv, workflow: 'release.yml' }), /images\[0\]\.workflow/],
     [yaml({ ...uv, workflow: '.github/workflows/release.yml@refs/heads/main' }), /images\[0\]\.workflow/],
+    [yaml({ ...evergreen, workflow: evergreen.workflow.replace(/@.*/, '') }), /images\[0\]\.workflow/],
+    [yaml({ ...evergreen, workflow: evergreen.workflow.replace(/@.*/, '@') }), /images\[0\]\.workflow/],
+    [yaml({ ...evergreen, workflow: `https://github.com/${evergreen.workflow}` }), /images\[0\]\.workflow/],
     [yaml({ ...uv, runners: ['any'] }), /images\[0\]\.runners/],
     [yaml({ ...uv, triggers: ['*'] }), /images\[0\]\.triggers/],
     [yaml({ ...uv, image: 'nginx' }), /images\[0\]\.image/],
@@ -48,6 +51,13 @@ test('a policy that is not fully understood is an error, and the error names the
   for (const [text, message] of mistakes)
     assert.throws(() => parsePolicy(text), (error) => error instanceof PolicyError && message.test(error.message), text)
   assert.ok(refs)
+})
+
+test('a workflow of another repository is written with its ref', () => {
+  for (const ref of ['3e055d5fc59e62419fb3103d96fd116ddcf89c8c', 'refs/tags/v2', 'refs/tags/v*', '*']) {
+    const rule = { ...evergreen, workflow: evergreen.workflow.replace(/@.*/, `@${ref}`) }
+    assert.deepEqual(parsePolicy(yaml(rule)).images, [rule])
+  }
 })
 
 test('two rules for one image are an error in either order', () => {
