@@ -36,6 +36,8 @@ Attacks that the webhook has to refuse. Each row is a test in [test/attacks.test
 | Another image for a running container | `attestation` | the update `kubectl set image` sends for a pod |
 | A pod that says it is in an exempt namespace | `attestation` | its metadata says `kube-system`, the request says `default` |
 | An admitted digest under the name of another image | `repository` | uv's digest as authentik's image, in the same pod as uv |
+| A pod that names thousands of images | `pod` | 15,000 different digests, enough to use up the memory of the gate and the GitHub limit |
 | A review of something that is not a pod | `pod` | a Deployment, because the webhook was registered for the wrong resource |
 | A review that is cut short | `400` | half of a JSON document |
+| A small review that needs a lot of memory | `413` | 6 MB of nested brackets, which would take 500 MB once parsed |
 | A review that is too large | `413` | 8 MB of JSON |

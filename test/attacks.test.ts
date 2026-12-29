@@ -319,6 +319,17 @@ const attacks: Attack[] = [
     },
   },
   {
+    threat: 'A pod that names thousands of images',
+    check: 'pod',
+    how: '15,000 different digests, enough to use up the memory of the gate and the GitHub limit',
+    saying: /names 15000 different images, this webhook accepts up to 50$/,
+    attempt: (t) => {
+      const image = (i: number) => `${uv.image}@sha256:${String(i).padStart(64, '0')}`
+      const containers = Array.from({ length: 15_000 }, (_, i) => ({ name: `c${i}`, image: image(i) }))
+      return submit(t, { object: { spec: { containers } } })
+    },
+  },
+  {
     threat: 'A review of something that is not a pod',
     check: 'pod',
     how: 'a Deployment, because the webhook was registered for the wrong resource',
@@ -338,6 +349,16 @@ const attacks: Attack[] = [
     saying: /not JSON/,
     attempt: async (t) =>
       rejected(await (await webhook(t)).send('POST', '/validate', '{"kind":"AdmissionReview","requ')),
+  },
+  {
+    threat: 'A small review that needs a lot of memory',
+    check: '413',
+    how: '6 MB of nested brackets, which would take 500 MB once parsed',
+    saying: /more than the 400000 arrays and objects allowed/,
+    attempt: async (t) => {
+      const depth = 3 * 1024 * 1024
+      return rejected(await (await webhook(t)).send('POST', '/validate', '['.repeat(depth) + ']'.repeat(depth)))
+    },
   },
   {
     threat: 'A review that is too large',

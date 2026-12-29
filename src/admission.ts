@@ -2,6 +2,8 @@ import type { Gate } from './gate.ts'
 import type { Policy } from './policy.ts'
 import { type Check, Refusal } from './refusal.ts'
 
+const MAX_IMAGES = 50
+
 type Container = { name?: unknown; image?: unknown }
 type Pod = {
   metadata?: { name?: string; generateName?: string }
@@ -70,7 +72,12 @@ export async function review(gate: Gate, { exemptNamespaces }: Policy, request: 
       return { image, admitted: false, check: error.check, reason: error.message }
     }
   }
-  const images = await Promise.all([...new Set(places.map(({ image }) => image))].map(decide))
+  const different = [...new Set(places.map(({ image }) => image))]
+  if (different.length > MAX_IMAGES) {
+    const note = `the pod names ${different.length} different images, this webhook accepts up to ${MAX_IMAGES}`
+    return { allowed: false, note, images: [] }
+  }
+  const images = await Promise.all(different.map(decide))
   return { allowed: images.every(({ admitted }) => admitted), images }
 }
 

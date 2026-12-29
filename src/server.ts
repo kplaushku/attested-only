@@ -9,6 +9,9 @@ import { readAtMost, TooLarge } from './read.ts'
 
 const MAX_REVIEW = 7 * 1024 * 1024
 
+/** nested JSON needs far more memory than its size */
+const MAX_NODES = 400_000
+
 const TIMEOUTS = {
   handshakeTimeout: 5_000,
   headersTimeout: 5_000,
@@ -70,10 +73,14 @@ export function createWebhook({ gate, policy, tls, log }: WebhookOptions): Serve
 }
 
 async function readReview(request: IncomingMessage): Promise<AdmissionRequest> {
-  const text = (await readAtMost(MAX_REVIEW, request.iterator({ destroyOnReturn: false }))).toString()
+  const bytes = await readAtMost(MAX_REVIEW, request.iterator({ destroyOnReturn: false }))
+  let nodes = 0
+  for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0x5b || bytes[i] === 0x7b) nodes++
+  if (nodes > MAX_NODES) throw new TooLarge(`more than the ${MAX_NODES} arrays and objects allowed`)
+
   let body: { apiVersion?: unknown; kind?: unknown; request?: AdmissionRequest } | null
   try {
-    body = JSON.parse(text)
+    body = JSON.parse(bytes.toString())
   } catch {
     throw new Malformed('the body is not JSON')
   }
