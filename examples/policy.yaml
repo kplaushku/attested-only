@@ -15,5 +15,12 @@ images:
     triggers: [push]
     runners: [github-hosted]
 
+  - image: ghcr.io/kplaushku/attested-only/webhook
+    repository: kplaushku/attested-only
+    workflow: .github/workflows/release.yml
+    refs: [refs/tags/v*]
+    triggers: [push]
+    runners: [github-hosted]
+
 # not checked
 exemptNamespaces: []
