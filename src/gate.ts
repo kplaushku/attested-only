@@ -5,6 +5,10 @@ import { matches, type Policy, type Rule } from './policy.ts'
 import { authenticate, type Builder, checkBuilder, checkStatement } from './provenance.ts'
 import { CHECKS, Refusal } from './refusal.ts'
 
+// attestations can be deleted, so admissions expire
+const REMEMBER_ADMITTED = 24 * 60 * 60 * 1_000
+// the attestation may be published right after the image
+const REMEMBER_REFUSED = 10_000
 const INDEX = 'If the image has several platforms, use the digest of its index.'
 
 export type GateOptions = {
@@ -20,6 +24,7 @@ export class Gate {
   readonly #verifier: Verifier
   readonly #github: { fetch: Fetch; token: string | undefined }
   readonly #patience: number
+  readonly #verdicts = new Map<string, Promise<Builder>>()
 
   constructor({ policy, verifier, token, fetch = globalThis.fetch, patience = 8_000 }: GateOptions) {
     this.#policy = policy
@@ -36,7 +41,19 @@ export class Gate {
     const { digest = '' } = reference
     if (!/^sha256:[a-f0-9]{64}$/.test(digest))
       throw new Refusal('digest', `a tag can move after it was checked, pin the image as ${reference.name}@sha256:...`)
-    return this.#verify(rule, digest)
+    return this.#recall(rule, digest)
+  }
+
+  #recall(rule: Rule, digest: string): Promise<Builder> {
+    // a digest can be valid for one rule and not for another
+    const key = `${rule.image} ${digest}`
+    const known = this.#verdicts.get(key)
+    if (known) return known
+    const verdict = this.#verify(rule, digest)
+    this.#verdicts.set(key, verdict)
+    const forget = (after: number) => void setTimeout(() => this.#verdicts.delete(key), after).unref()
+    verdict.then(() => forget(REMEMBER_ADMITTED), () => forget(REMEMBER_REFUSED))
+    return verdict
   }
 
   async #verify(rule: Rule, digest: string): Promise<Builder> {

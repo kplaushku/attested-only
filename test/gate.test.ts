@@ -56,7 +56,7 @@ test('an answer that makes no sense is a refusal, not a crash', async () => {
     ['another shape', /could not be asked/, () => Response.json({ attestations: 'none' })],
     ['a server error', /status 502/, () => new Response('', { status: 502 })],
     ['a bad token', /does not accept the token/, () => new Response('', { status: 401 })],
-    ['too much data', /larger than/, () => new Response(new Uint8Array(5 * 1024 * 1024))],
+    ['too much data', /larger than the 4194304 bytes allowed/, () => new Response(new Uint8Array(5 * 1024 * 1024))],
     ['a link that is not https', /not https/, () => link('http://169.254.169.254/latest/meta-data')],
     ['no link', /could not be asked/, () => link(undefined)],
     ['a missing bundle', /status 404/, (url) => (url.includes('api.') ? link('https://bundles.example') : new Response('', { status: 404 }))],
@@ -74,4 +74,35 @@ test('text that is not an image reference is quoted, not echoed', async () => {
   const refusal = await refusalOf(createGate([uv]).decide('nginx\n{"allowed":true}'))
   assert.equal(refusal?.check, 'reference')
   assert.ok(!refusal.message.includes('\n'))
+})
+
+test('a digest is looked up once, however many pods ask at the same time', async () => {
+  const { fetch, requests } = fakeGitHub({ [digest]: [bundle] })
+  const gate = createGate([uv], { fetch })
+  await Promise.all(Array.from({ length: 100 }, () => gate.decide(image)))
+  await gate.decide(`ghcr.io/astral-sh/uv:some-tag@${digest}`)
+  assert.equal(requests.length, 2)
+})
+
+test('an admission is remembered for a day and a refusal for ten seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const answers: Record<string, unknown[]> = {}
+  const { fetch, requests } = fakeGitHub(answers)
+  const gate = createGate([uv], { fetch })
+  const lookups = async () => {
+    const before = requests.length
+    const refusal = await refusalOf(gate.decide(image))
+    return [refusal?.check, requests.length - before]
+  }
+  assert.deepEqual(await lookups(), ['attestation', 1])
+  answers[digest] = [bundle]
+  t.mock.timers.tick(9_999)
+  assert.deepEqual(await lookups(), ['attestation', 0])
+  t.mock.timers.tick(1)
+  assert.deepEqual(await lookups(), [undefined, 2])
+  delete answers[digest]
+  t.mock.timers.tick(24 * 60 * 60 * 1_000 - 1)
+  assert.deepEqual(await lookups(), [undefined, 0])
+  t.mock.timers.tick(1)
+  assert.deepEqual(await lookups(), ['attestation', 1])
 })

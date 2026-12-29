@@ -1,4 +1,5 @@
 import { PREDICATE_TYPE } from './provenance.ts'
+import { readAtMost } from './read.ts'
 import { reason, Refusal } from './refusal.ts'
 import { decompress } from './snappy.ts'
 
@@ -19,7 +20,7 @@ export const listAttestations = (repository: string, digest: string, { fetch, to
     const response = await fetch(url, { headers, signal })
     if (response.status === 404) return []
     if (!response.ok) throw new Error(explain(response, token))
-    const { attestations } = JSON.parse((await read(response)).toString())
+    const { attestations } = JSON.parse((await readAtMost(MAX_BYTES, response.body)).toString())
     return attestations.map((attestation: { bundle_url: string }) => attestation.bundle_url)
   })
 
@@ -29,7 +30,7 @@ export const downloadBundle = (url: string, { fetch, signal }: Connection) =>
     if (!url.startsWith('https://')) throw new Error(`the bundle link is not https: ${url}`)
     const response = await fetch(url, { redirect: 'error', signal })
     if (!response.ok) throw new Error(`the bundle download was answered with status ${response.status}`)
-    return JSON.parse(decompress(await read(response), MAX_BYTES).toString())
+    return JSON.parse(decompress(await readAtMost(MAX_BYTES, response.body), MAX_BYTES).toString())
   })
 
 async function asking<T>(question: () => Promise<T>): Promise<T> {
@@ -46,15 +47,4 @@ function explain({ status, headers }: Response, token: string | undefined) {
     return `the rate limit is used up until ${reset}${token ? '' : ', set GITHUB_TOKEN to raise it from 60 to 5000 an hour'}`
   }
   return status === 401 ? 'it does not accept the token in GITHUB_TOKEN' : `it answered with status ${status}`
-}
-
-async function read(response: Response): Promise<Buffer> {
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for await (const chunk of response.body ?? []) {
-    size += chunk.length
-    if (size > MAX_BYTES) throw new Error(`the answer is larger than ${MAX_BYTES} bytes`)
-    chunks.push(chunk)
-  }
-  return Buffer.concat(chunks)
 }
