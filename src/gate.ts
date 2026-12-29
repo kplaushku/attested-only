@@ -20,15 +20,15 @@ export type GateOptions = {
 }
 
 export class Gate {
+  verifier: Verifier
   readonly #policy: Policy
-  readonly #verifier: Verifier
   readonly #github: { fetch: Fetch; token: string | undefined }
   readonly #patience: number
   readonly #verdicts = new Map<string, Promise<Builder>>()
 
   constructor({ policy, verifier, token, fetch = globalThis.fetch, patience = 8_000 }: GateOptions) {
+    this.verifier = verifier
     this.#policy = policy
-    this.#verifier = verifier
     this.#github = { fetch, token }
     this.#patience = patience
   }
@@ -61,7 +61,7 @@ export class Gate {
     let closest: Refusal | undefined
     for (const url of await listAttestations(rule.repository, digest, github)) {
       try {
-        const attestation = authenticate(this.#verifier, await downloadBundle(url, github))
+        const attestation = authenticate(this.verifier, await downloadBundle(url, github))
         checkBuilder(rule, attestation.builder)
         checkStatement(digest, attestation)
         return attestation.builder
