@@ -52,7 +52,10 @@ export class Gate {
     const verdict = this.#verify(rule, digest)
     this.#verdicts.set(key, verdict)
     const forget = (after: number) => void setTimeout(() => this.#verdicts.delete(key), after).unref()
-    verdict.then(() => forget(REMEMBER_ADMITTED), () => forget(REMEMBER_REFUSED))
+    verdict.then(
+      () => forget(REMEMBER_ADMITTED),
+      () => forget(REMEMBER_REFUSED),
+    )
     return verdict
   }
 
@@ -70,6 +73,7 @@ export class Gate {
         if (!closest || CHECKS.indexOf(error.check) > CHECKS.indexOf(closest.check)) closest = error
       }
     }
-    throw closest ?? new Refusal('attestation', `GitHub has no build provenance from ${rule.repository} for this digest. ${INDEX}`)
+    const nothing = `GitHub has no build provenance from ${rule.repository} for this digest. ${INDEX}`
+    throw closest ?? new Refusal('attestation', nothing)
   }
 }

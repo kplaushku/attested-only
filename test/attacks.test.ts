@@ -11,7 +11,7 @@ import { startWebhook } from './webhook.ts'
 type Outcome = { check: string; message: string }
 type Attack = {
   threat: string
-  check: Check | 'pod' | '400' | '408' | '413'
+  check: Check | 'pod' | '400' | '413'
   how: string
   saying: RegExp
   attempt: (t: TestContext) => Promise<Outcome | undefined>
@@ -50,7 +50,10 @@ function tamper(change: (bundle: Fixture['bundle'], other: Fixture['bundle']) =>
 const update = (t: TestContext, subResource: string, spec: object) =>
   submit(t, { operation: 'UPDATE', subResource, oldObject: { spec: { containers: [good] } }, object: { spec } })
 
-const rejected = ({ status, body }: { status: number; body: { error: string } }) => ({ check: String(status), message: body.error })
+const rejected = ({ status, body }: { status: number; body: { error: string } }) => ({
+  check: String(status),
+  message: body.error,
+})
 
 const ask = (fetch: Fetch) => refusalOf(createGate([uv], { fetch, patience: 20 }).decide(`${uv.image}@${unknown}`))
 
@@ -91,7 +94,8 @@ const attacks: Attack[] = [
     threat: 'A valid attestation from another repository',
     check: 'repository',
     how: "authentik's real attestation, for an image that must come from uv",
-    saying: /says https:\/\/github\.com\/goauthentik\/authentik, the policy allows https:\/\/github\.com\/astral-sh\/uv$/,
+    saying:
+      /says https:\/\/github\.com\/goauthentik\/authentik, the policy allows https:\/\/github\.com\/astral-sh\/uv$/,
     attempt: () => present(uv, fixture('authentik-main')),
   },
   {
@@ -105,8 +109,10 @@ const attacks: Attack[] = [
     threat: 'The right repository, a workflow of another one',
     check: 'workflow',
     how: 'real: evergreen is released by a workflow that several projects share',
-    saying: /says https:\/\/github\.com\/github-community-projects\/ospo-reusable-workflows\/\.github\/workflows\/release\.yaml@3e055d5f/,
-    attempt: () => present({ ...evergreen, workflow: '.github/workflows/release.yaml' }, fixture('evergreen-shared-workflow')),
+    saying:
+      /says https:\/\/github\.com\/github-community-projects\/ospo-reusable-workflows\/\.github\/workflows\/release\.yaml@3e055d5f/,
+    attempt: () =>
+      present({ ...evergreen, workflow: '.github/workflows/release.yaml' }, fixture('evergreen-shared-workflow')),
   },
   {
     threat: 'The right shared workflow at another version',
@@ -187,14 +193,18 @@ const attacks: Attack[] = [
     check: 'signature',
     how: 'the entry is removed',
     saying: /expected 1 timestamps, got 0/,
-    attempt: () => tamper(({ verificationMaterial }) => void (verificationMaterial.tlogEntries = [])),
+    attempt: () =>
+      tamper(({ verificationMaterial }) => {
+        verificationMaterial.tlogEntries = []
+      }),
   },
   {
     threat: 'A log entry that does not prove its time',
     check: 'signature',
     how: "the log's signature over the time is removed, and the certificate has long expired",
     saying: /expected 1 timestamps, got 0/,
-    attempt: () => tamper(({ verificationMaterial }) => void delete verificationMaterial.tlogEntries[0]?.inclusionPromise),
+    attempt: () =>
+      tamper(({ verificationMaterial }) => void delete verificationMaterial.tlogEntries[0]?.inclusionPromise),
   },
   {
     threat: 'A forged signing time',
@@ -216,7 +226,9 @@ const attacks: Attack[] = [
     how: 'the connection fails',
     saying: /fetch failed, getaddrinfo ENOTFOUND/,
     attempt: () =>
-      ask(() => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.github.com') }))),
+      ask(() =>
+        Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.github.com') })),
+      ),
   },
   {
     threat: 'The GitHub rate limit is used up',
@@ -260,7 +272,10 @@ const attacks: Attack[] = [
     check: 'attestation',
     how: 'a volume of type `image` next to a container that is fine',
     saying: new RegExp(`^${bad.image} fails`),
-    attempt: (t) => submit(t, { object: { spec: { containers: [good], volumes: [{ name: 'tools', image: { reference: bad.image } }] } } }),
+    attempt: (t) =>
+      submit(t, {
+        object: { spec: { containers: [good], volumes: [{ name: 'tools', image: { reference: bad.image } }] } },
+      }),
   },
   {
     threat: 'An ephemeral container in a running pod',
@@ -294,10 +309,24 @@ const attacks: Attack[] = [
     threat: 'An admitted digest under the name of another image',
     check: 'repository',
     how: "uv's digest as authentik's image, in the same pod as uv",
-    saying: /says https:\/\/github\.com\/astral-sh\/uv, the policy allows https:\/\/github\.com\/goauthentik\/authentik$/,
+    saying:
+      /says https:\/\/github\.com\/astral-sh\/uv, the policy allows https:\/\/github\.com\/goauthentik\/authentik$/,
     attempt: (t) => {
       const renamed = attested.replace(uv.image, authentik.image)
-      return submit(t, { object: { spec: { initContainers: [good], containers: [{ name: 'server', image: renamed }] } } })
+      return submit(t, {
+        object: { spec: { initContainers: [good], containers: [{ name: 'server', image: renamed }] } },
+      })
+    },
+  },
+  {
+    threat: 'A pod that names thousands of images',
+    check: 'pod',
+    how: '15,000 different digests, enough to use up the memory of the gate and the GitHub limit',
+    saying: /names 15000 different images, this webhook accepts up to 50$/,
+    attempt: (t) => {
+      const image = (i: number) => `${uv.image}@sha256:${String(i).padStart(64, '0')}`
+      const containers = Array.from({ length: 15_000 }, (_, i) => ({ name: `c${i}`, image: image(i) }))
+      return submit(t, { object: { spec: { containers } } })
     },
   },
   {
@@ -307,7 +336,10 @@ const attacks: Attack[] = [
     saying: /it is not a pod/,
     attempt: (t) => {
       const resource = { group: 'apps', version: 'v1', resource: 'deployments' }
-      return submit(t, { resource, object: { spec: { containers: [good], template: { spec: { containers: [bad] } } } } })
+      return submit(t, {
+        resource,
+        object: { spec: { containers: [good], template: { spec: { containers: [bad] } } } },
+      })
     },
   },
   {
@@ -315,14 +347,26 @@ const attacks: Attack[] = [
     check: '400',
     how: 'half of a JSON document',
     saying: /not JSON/,
-    attempt: async (t) => rejected(await (await webhook(t)).send('POST', '/validate', '{"kind":"AdmissionReview","requ')),
+    attempt: async (t) =>
+      rejected(await (await webhook(t)).send('POST', '/validate', '{"kind":"AdmissionReview","requ')),
+  },
+  {
+    threat: 'A small review that needs a lot of memory',
+    check: '413',
+    how: '6 MB of nested brackets, which would take 500 MB once parsed',
+    saying: /more than the 400000 arrays and objects allowed/,
+    attempt: async (t) => {
+      const depth = 3 * 1024 * 1024
+      return rejected(await (await webhook(t)).send('POST', '/validate', '['.repeat(depth) + ']'.repeat(depth)))
+    },
   },
   {
     threat: 'A review that is too large',
     check: '413',
     how: '8 MB of JSON',
     saying: /larger than the 7340032 bytes allowed/,
-    attempt: async (t) => rejected(await (await webhook(t)).send('POST', '/validate', JSON.stringify('x'.repeat(8 * 1024 * 1024)))),
+    attempt: async (t) =>
+      rejected(await (await webhook(t)).send('POST', '/validate', JSON.stringify('x'.repeat(8 * 1024 * 1024)))),
   },
 ]
 
@@ -353,5 +397,8 @@ test('admits each real attestation under a rule that describes it, so nothing el
 test('the threat model lists exactly these attacks', () => {
   const document = readFileSync(new URL('../docs/threat-model.md', import.meta.url), 'utf8')
   const rows = document.split('\n').filter((line) => /^\| .+ \| `.+` \| .+ \|$/.test(line))
-  assert.deepEqual(rows, attacks.map(({ threat, check, how }) => `| ${threat} | \`${check}\` | ${how} |`))
+  assert.deepEqual(
+    rows,
+    attacks.map(({ threat, check, how }) => `| ${threat} | \`${check}\` | ${how} |`),
+  )
 })

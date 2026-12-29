@@ -6,6 +6,7 @@ import { createVerifier } from '../src/provenance.ts'
 import { Refusal } from '../src/refusal.ts'
 
 type Bundle = {
+  mediaType: string
   verificationMaterial: { certificate: { rawBytes: string }; tlogEntries: Record<string, unknown>[] }
   dsseEnvelope: { payload: string; payloadType: string; signatures: { sig: string }[] }
 }
@@ -35,9 +36,12 @@ export function fakeGitHub(answers: Record<string, unknown[]>) {
     const { hostname, pathname } = new URL(url)
     const [digest = '', index = ''] = pathname.split('/').slice(hostname === 'api.github.com' ? -1 : -2)
     const bundles = answers[digest]
-    if (hostname === 'bundles.example') return new Response(new Uint8Array(compress(Buffer.from(JSON.stringify(bundles?.[Number(index)])))))
+    if (hostname === 'bundles.example')
+      return new Response(new Uint8Array(compress(Buffer.from(JSON.stringify(bundles?.[Number(index)])))))
     if (!bundles) return Response.json({ message: 'Not Found', status: '404' }, { status: 404 })
-    return Response.json({ attestations: bundles.map((_, i) => ({ bundle_url: `https://bundles.example/${digest}/${i}` })) })
+    return Response.json({
+      attestations: bundles.map((_, i) => ({ bundle_url: `https://bundles.example/${digest}/${i}` })),
+    })
   }
   return { fetch, requests }
 }

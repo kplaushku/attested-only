@@ -18,9 +18,10 @@ export const matches = (pattern: string, value: string) =>
   pattern.endsWith('*') ? value.startsWith(pattern.slice(0, -1)) : value === pattern
 
 const FILE = String.raw`\.github/workflows/[^/@\s]+\.ya?ml`
-const like = (pattern: RegExp) => (text: string) => pattern.test(text)
+const like = (pattern: RegExp) => (value: unknown) => typeof value === 'string' && pattern.test(value)
 
-function isFullImageName(pattern: string) {
+function isFullImageName(pattern: unknown) {
+  if (typeof pattern !== 'string') return false
   const name = pattern.replace(/\/\*$/, '/x')
   return parseImage(name)?.name === name
 }
@@ -31,12 +32,16 @@ const FIELDS = {
   workflow: {
     list: false,
     valid: like(new RegExp(String.raw`^(${FILE}|[\w.-]+/[\w.-]+/${FILE}@([^*\s]+\*?|\*))$`)),
-    example: '.github/workflows/release.yml, or acme/shared/.github/workflows/build.yml@refs/tags/v2 for one of another repository',
+    example: '.github/workflows/release.yml, or acme/shared/.github/workflows/build.yml@refs/tags/v2 if it is shared',
   },
-  refs: { list: true, valid: like(/^refs\/(heads|tags|pull)\/[^*\s]*\*?$/), example: '[refs/heads/main, refs/tags/v*]' },
+  refs: {
+    list: true,
+    valid: like(/^refs\/(heads|tags|pull)\/[^*\s]*\*?$/),
+    example: '[refs/heads/main, refs/tags/v*]',
+  },
   triggers: { list: true, valid: like(/^[a-z_]+$/), example: '[push, release]' },
   runners: { list: true, valid: like(/^(github|self)-hosted$/), example: '[github-hosted]' },
-} satisfies Record<keyof Rule, { list: boolean; valid: (text: string) => boolean; example: string }>
+} satisfies Record<keyof Rule, { list: boolean; valid: (value: unknown) => boolean; example: string }>
 
 export function parsePolicy(text: string): Policy {
   let document: unknown
@@ -46,7 +51,8 @@ export function parsePolicy(text: string): Policy {
     throw new PolicyError(`not valid YAML: ${(error as Error).message}`)
   }
   const { images, exemptNamespaces = [] } = record(document, 'the policy', ['images', 'exemptNamespaces'])
-  if (!Array.isArray(images) || images.length === 0) throw new PolicyError('images: expected a list with at least one rule')
+  if (!Array.isArray(images) || images.length === 0)
+    throw new PolicyError('images: expected a list with at least one rule')
   if (!Array.isArray(exemptNamespaces) || !exemptNamespaces.every(like(/^[a-z0-9-]+$/)))
     throw new PolicyError('exemptNamespaces: expected a list of namespace names')
 
@@ -54,7 +60,10 @@ export function parsePolicy(text: string): Policy {
   for (const [index, entry] of images.entries()) {
     const rule = parseRule(entry, `images[${index}]`)
     const other = rules.find(({ image }) => matches(image, rule.image) || matches(rule.image, image))
-    if (other) throw new PolicyError(`images[${index}].image: ${rule.image} overlaps ${other.image}, and an image must have one rule`)
+    if (other)
+      throw new PolicyError(
+        `images[${index}].image: ${rule.image} overlaps ${other.image}, an image must have one rule`,
+      )
     rules.push(rule)
   }
   return { images: rules, exemptNamespaces }
@@ -65,8 +74,10 @@ function parseRule(value: unknown, where: string): Rule {
   for (const [key, { list, valid, example }] of Object.entries(FIELDS)) {
     const found = entry[key]
     const values = list ? found : [found]
-    if (!Array.isArray(values) || values.length === 0 || !values.every((item) => typeof item === 'string' && valid(item)))
-      throw new PolicyError(`${where}.${key}: expected something like ${example}, got ${JSON.stringify(found) ?? 'nothing'}`)
+    if (!Array.isArray(values) || values.length === 0 || !values.every(valid))
+      throw new PolicyError(
+        `${where}.${key}: expected something like ${example}, got ${JSON.stringify(found) ?? 'nothing'}`,
+      )
   }
   return entry as Rule
 }

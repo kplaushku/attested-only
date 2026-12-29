@@ -24,6 +24,16 @@ test('the digest is kept and the tag is dropped', () => {
 })
 
 test('text that is not an image reference is not guessed at', () => {
-  const invalid = ['', ' nginx', 'nginx ', 'NGINX', 'ghcr.io//uv', 'ghcr.io/uv@sha256', `uv@${digest}@${digest}`, 'uv\n', 'https://ghcr.io/uv']
+  const invalid = [
+    '',
+    ' nginx',
+    'nginx ',
+    'NGINX',
+    'ghcr.io//uv',
+    'ghcr.io/uv@sha256',
+    `uv@${digest}@${digest}`,
+    'uv\n',
+    'https://ghcr.io/uv',
+  ]
   for (const image of invalid) assert.equal(parseImage(image), undefined, JSON.stringify(image))
 })

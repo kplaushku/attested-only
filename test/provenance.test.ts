@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type Builder, checkBuilder, checkStatement, PREDICATE_TYPE } from '../src/provenance.ts'
+import { authenticate, type Builder, checkBuilder, checkStatement, PREDICATE_TYPE } from '../src/provenance.ts'
 import { uv } from './rules.ts'
-import { refusalOf } from './support.ts'
+import { fixture, refusalOf, verifier } from './support.ts'
 
 const digest = `sha256:${'a'.repeat(64)}`
 const builder: Builder = {
@@ -39,16 +39,32 @@ test('almost the right builder is the wrong builder', async () => {
   ]
   checkBuilder(uv, builder)
   for (const [check, change] of impostors)
-    assert.equal((await refused(() => checkBuilder(uv, { ...builder, ...change })))?.check, check, JSON.stringify(change))
+    assert.equal(
+      (await refused(() => checkBuilder(uv, { ...builder, ...change })))?.check,
+      check,
+      JSON.stringify(change),
+    )
 })
 
 test('a certificate that leaves a claim out is refused', async () => {
-  for (const claim of Object.keys(builder)) assert.ok(await refused(() => checkBuilder(uv, { ...builder, [claim]: undefined })), claim)
+  for (const claim of Object.keys(builder))
+    assert.ok(await refused(() => checkBuilder(uv, { ...builder, [claim]: undefined })), claim)
+})
+
+test('a bare signature is not an attestation', async () => {
+  const { verificationMaterial, mediaType } = fixture('uv-image').bundle
+  const messageSignature = { messageDigest: { algorithm: 'SHA2_256', digest: 'AAAA' }, signature: 'AAAA' }
+  const refusal = await refused(() => authenticate(verifier, { mediaType, verificationMaterial, messageSignature }))
+  assert.match(refusal?.message ?? '', /holds a bare signature/)
 })
 
 test('only an in-toto provenance statement about the digest is accepted', async () => {
   const payloadType = 'application/vnd.in-toto+json'
-  const sign = (payload: unknown, type = payloadType) => ({ builder, payloadType: type, payload: Buffer.from(JSON.stringify(payload)) })
+  const sign = (payload: unknown, type = payloadType) => ({
+    builder,
+    payloadType: type,
+    payload: Buffer.from(JSON.stringify(payload)),
+  })
   checkStatement(digest, sign(statement))
   const wrong: [string, ReturnType<typeof sign>][] = [
     ['predicate', sign(statement, 'text/plain')],
@@ -60,5 +76,9 @@ test('only an in-toto provenance statement about the digest is accepted', async 
     ['subject', sign({ ...statement, subject: [null, { digest: { sha512: 'a'.repeat(128) } }] })],
   ]
   for (const [check, attestation] of wrong)
-    assert.equal((await refused(() => checkStatement(digest, attestation)))?.check, check, attestation.payload.toString())
+    assert.equal(
+      (await refused(() => checkStatement(digest, attestation)))?.check,
+      check,
+      attestation.payload.toString(),
+    )
 })
