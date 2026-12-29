@@ -1,0 +1,128 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: attested-only
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: attested-only
+value: 1000000000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: attested-only
+  namespace: attested-only
+spec:
+  selector:
+    app: attested-only
+  ports:
+    - port: 443
+      targetPort: 8443
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: attested-only
+  namespace: attested-only
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: attested-only
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attested-only
+  namespace: attested-only
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: attested-only
+  template:
+    metadata:
+      labels:
+        app: attested-only
+      annotations:
+        # restarts the pods when the policy changes
+        attested-only/policy: "$POLICY_HASH"
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: attested-only
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: attested-only
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gate
+          image: $IMAGE
+          args: [serve, --policy, /etc/attested-only/policy.yaml, --tls, /etc/attested-only-tls]
+          env:
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: github
+                  key: token
+                  optional: true
+          ports:
+            - containerPort: 8443
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8443
+              scheme: HTTPS
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8443
+              scheme: HTTPS
+            periodSeconds: 20
+          lifecycle:
+            preStop:
+              # drain in-flight reviews
+              sleep:
+                seconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: policy
+              mountPath: /etc/attested-only
+            - name: tls
+              mountPath: /etc/attested-only-tls
+            - name: cache
+              mountPath: /tmp
+      volumes:
+        - name: policy
+          configMap:
+            name: policy
+        - name: tls
+          secret:
+            secretName: tls
+        - name: cache
+          emptyDir:
+            sizeLimit: 16Mi
