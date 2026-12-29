@@ -186,11 +186,16 @@ const attacks: Attack[] = [
     check: 'lookup',
     how: 'the connection stays open until the deadline',
     saying: /timeout/,
-    attempt: () =>
-      createGate([uv], {
+    attempt: () => {
+      // keeps the event loop alive on Node 22
+      const connection = setTimeout(() => {}, 5_000)
+      const silence = (signal: AbortSignal | null | undefined) =>
+        new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
+      return createGate([uv], {
         patience: 20,
-        fetch: (_, { signal }) => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason))),
-      }).decide(`${uv.image}@${unknown}`),
+        fetch: (_, { signal }) => silence(signal).finally(() => clearTimeout(connection)),
+      }).decide(`${uv.image}@${unknown}`)
+    },
   },
 ]
 
