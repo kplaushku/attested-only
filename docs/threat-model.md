@@ -41,3 +41,5 @@ Attacks that the webhook has to refuse. Each row is a test in [test/attacks.test
 | A review that is cut short | `400` | half of a JSON document |
 | A small review that needs a lot of memory | `413` | 6 MB of nested brackets, which would take 500 MB once parsed |
 | A review that is too large | `413` | 8 MB of JSON |
+
+Out of scope: malicious code in the trusted branch, vulnerabilities in old releases, and access to excluded namespaces.
