@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { getTrustedRoot } from '@sigstore/tuf'
+import { DEFAULT_MIRROR_URL, getTrustedRoot } from '@sigstore/tuf'
 import { check } from './check.ts'
 import { Gate } from './gate.ts'
 import { type Policy, PolicyError, parsePolicy } from './policy.ts'
@@ -20,21 +20,23 @@ GITHUB_TOKEN is optional. Without it GitHub allows 60 lookups an hour from one a
 
 const DAY = 24 * 60 * 60 * 1_000
 
-class UsageError extends Error {}
+class UserError extends Error {}
+
+const usage = (problem: string) => new UserError(`${problem}\n\n${USAGE}`)
 
 async function main(): Promise<void> {
   const { values, positionals } = readArguments()
   const [command, ...images] = positionals
   if (values.help) return console.log(USAGE)
-  if (command !== 'check' && command !== 'serve') throw new UsageError('expected the command check or serve')
-  if (!values.policy) throw new UsageError('--policy is missing')
+  if (command !== 'check' && command !== 'serve') throw usage('expected the command check or serve')
+  if (!values.policy) throw usage('--policy is missing')
   const policy = parsePolicy(readFileSync(values.policy, 'utf8'))
 
   if (command === 'serve') {
-    if (!values.tls || !/^\d{1,5}$/.test(values.port)) throw new UsageError('serve needs --tls and a numeric --port')
+    if (!values.tls || !/^\d{1,5}$/.test(values.port)) throw usage('serve needs --tls and a numeric --port')
     return serve(policy, values.tls, Number(values.port))
   }
-  if (images.length === 0) throw new UsageError('expected at least one image')
+  if (images.length === 0) throw usage('expected at least one image')
   process.exitCode = (await check(await createGate(policy), images, console.log)) ? 0 : 1
 }
 
@@ -45,7 +47,7 @@ async function serve(policy: Policy, tls: string, port: number): Promise<void> {
     try {
       gate.verifier = await loadVerifier()
     } catch (error) {
-      log({ time: new Date(), error: `the old keys of Sigstore stay in use, new ones did not load: ${reason(error)}` })
+      log({ time: new Date(), error: reason(error), note: 'the keys that were loaded before stay in use' })
     }
   }
   setInterval(refresh, DAY).unref()
@@ -59,7 +61,13 @@ async function serve(policy: Policy, tls: string, port: number): Promise<void> {
 const TOKEN = process.env.GITHUB_TOKEN
 const createGate = async (policy: Policy) => new Gate({ policy, verifier: await loadVerifier(), token: TOKEN })
 
-const loadVerifier = async () => createVerifier(await getTrustedRoot())
+async function loadVerifier() {
+  try {
+    return createVerifier(await getTrustedRoot())
+  } catch (error) {
+    throw new UserError(`the keys of Sigstore could not be loaded from ${DEFAULT_MIRROR_URL}`, { cause: error })
+  }
+}
 
 function readArguments() {
   try {
@@ -68,7 +76,7 @@ function readArguments() {
     const options = { policy: text, tls: text, port: { ...text, default: '8443' }, help }
     return parseArgs({ options, allowPositionals: true })
   } catch (error) {
-    throw new UsageError((error as Error).message)
+    throw usage((error as Error).message)
   }
 }
 
@@ -76,7 +84,6 @@ try {
   await main()
 } catch (error) {
   process.exitCode = 2
-  if (error instanceof UsageError) console.error(`${error.message}\n\n${USAGE}`)
-  else if (error instanceof PolicyError) console.error(`The policy cannot be used. ${error.message}`)
-  else console.error((error as { code?: string }).code ? reason(error) : error)
+  if (error instanceof PolicyError) console.error(`The policy cannot be used. ${error.message}`)
+  else console.error(error instanceof UserError || (error as { code?: string }).code ? reason(error) : error)
 }
